@@ -1,0 +1,31 @@
+# Environnements Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Frontend Node / Vite
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Stockage local et base de données (données utilisateur)
+storage/*.db
+storage/*.db-shm
+storage/*.db-wal
+storage/output/*
+!storage/output/.gitkeep
+storage/temporary/*
+!storage/temporary/.gitkeep
+
+# Variables d'environnement et secrets locaux
+.env
+.env.*
+!.env.example
+
+# Système & journaux
+.DS_Store
+Thumbs.db
+*.log
