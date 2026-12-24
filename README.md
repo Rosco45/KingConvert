@@ -24,10 +24,15 @@ KingConvert est une application web locale, gratuite et hors-ligne de conversion
 - Compresser un PDF (Ghostscript + PyMuPDF)
 - Extraire le texte et convertir en images
 
-### 3. Pipeline de fiabilité en 5 étapes
+### 3. Stickers WhatsApp (images & vidéos)
+- **Images fixes** (`PNG`, `JPG`, `WEBP`, `TIFF`) → **WebP 512×512 px** (≤ 100 Ko)
+- **Vidéos & GIF animés** (`MP4`, `WEBM`, `MOV`, `AVI`, `MKV`, `GIF`) → **WebP animé 512×512 px** (≤ 10 s, ≤ 500 Ko)
+- Cadrage **Adapter (fond transparent)** ou **Recadrer au carré**, découpage temporel et aperçu sur damier de transparence.
+
+### 4. Pipeline de fiabilité en 5 étapes
 1. **Validation** : signature binaire réelle, intégrité structurelle, refus des fichiers vides/corrompus/protégés.
 2. **Préparation** : espace temporaire isolé par tâche, préservation de l'original.
-3. **Conversion** : moteur adapté (LibreOffice Headless avec profil isolé, PyMuPDF, Pillow, Ghostscript).
+3. **Conversion** : moteur adapté (LibreOffice Headless avec profil isolé, PyMuPDF, Pillow, Ghostscript, FFmpeg).
 4. **Validation du résultat** : existence, taille > 0, format conforme, ouverture par le moteur cible.
 5. **Contrôle du rendu** : aperçu de page, dimensions, comparaison du nombre de pages.
 
@@ -39,6 +44,7 @@ KingConvert est une application web locale, gratuite et hors-ligne de conversion
 - **Node.js** 18+ et **npm**
 - **LibreOffice** (`sudo apt install libreoffice`)
 - **Ghostscript** (`sudo apt install ghostscript`, recommandé pour la compression PDF)
+- **FFmpeg** (`sudo apt install ffmpeg`, requis pour les stickers WhatsApp animés)
 
 ---
 
