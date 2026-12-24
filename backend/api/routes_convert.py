@@ -248,7 +248,13 @@ def preview_output_file(file_id: str):
     path = get_registered_file(file_id)
     if not path:
         raise HTTPException(status_code=404, detail="Aperçu introuvable.")
-    media = "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+    ext = path.suffix.lower()
+    if ext in (".jpg", ".jpeg"):
+        media = "image/jpeg"
+    elif ext == ".webp":
+        media = "image/webp"
+    else:
+        media = "image/png"
     return FileResponse(path=str(path), media_type=media)
 
 

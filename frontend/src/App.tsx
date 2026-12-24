@@ -9,6 +9,7 @@ import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { PdfToolsPage } from './pages/PdfToolsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { StickerPage } from './pages/StickerPage';
 import { api } from './services/api';
 import { PageId } from './types';
 
@@ -83,6 +84,7 @@ export const App: React.FC = () => {
           )}
           {activePage === 'pdf-tools' && <PdfToolsPage />}
           {activePage === 'compress' && <CompressPage />}
+          {activePage === 'sticker' && <StickerPage />}
           {activePage === 'batch' && <BatchPage />}
           {activePage === 'history' && <HistoryPage />}
           {activePage === 'settings' && (

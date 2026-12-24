@@ -10,6 +10,7 @@ import {
   Moon,
   RefreshCw,
   Settings,
+  Smile,
   Sun,
   X,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ const NAV_ITEMS: { id: PageId; label: string; icon: React.ComponentType<{ classN
   { id: 'convert', label: 'Convertir', icon: RefreshCw },
   { id: 'pdf-tools', label: 'Outils PDF', icon: FileText },
   { id: 'compress', label: 'Compression', icon: Archive },
+  { id: 'sticker', label: 'Stickers WhatsApp', icon: Smile },
   { id: 'batch', label: 'Conversion par lots', icon: Layers },
   { id: 'history', label: 'Historique', icon: FolderClock },
   { id: 'settings', label: 'Paramètres', icon: Settings },

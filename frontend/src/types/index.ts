@@ -3,6 +3,7 @@ export type PageId =
   | 'convert'
   | 'pdf-tools'
   | 'compress'
+  | 'sticker'
   | 'batch'
   | 'history'
   | 'settings'
@@ -145,4 +146,19 @@ export interface PDFToolResult {
   page_count: number | null;
   duration_ms: number;
   download_url: string;
+}
+
+export interface StickerResult {
+  file_id: string;
+  filename: string;
+  size_bytes: number;
+  original_size: number;
+  duration_ms: number;
+  download_url: string;
+  preview_url: string;
+  animated: boolean;
+  width: number;
+  height: number;
+  within_whatsapp_limit: boolean;
+  limit_bytes: number;
 }

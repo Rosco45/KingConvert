@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import routes_convert, routes_history, routes_pdf, routes_settings
+from backend.api import routes_convert, routes_history, routes_pdf, routes_settings, routes_sticker
 from backend.config import (
     APP_NAME,
     APP_SLOGAN,
@@ -51,6 +51,7 @@ app.add_middleware(
 
 app.include_router(routes_convert.router)
 app.include_router(routes_pdf.router)
+app.include_router(routes_sticker.router)
 app.include_router(routes_history.router)
 app.include_router(routes_settings.router)
 

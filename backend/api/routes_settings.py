@@ -14,6 +14,7 @@ from backend.config import (
 )
 from backend.core.office_engine import find_libreoffice, get_libreoffice_version
 from backend.core.pdf_engine import find_ghostscript, get_ghostscript_version
+from backend.core.sticker_engine import find_ffmpeg, get_ffmpeg_version
 from backend.database.db import get_settings, update_settings
 from backend.models.schemas import EngineVersionInfo, SettingsModel, SystemInfoResponse
 from backend.services.job_manager import job_manager
@@ -50,6 +51,8 @@ def get_system_info():
     lo_ver = get_libreoffice_version()
     gs_path = find_ghostscript()
     gs_ver = get_ghostscript_version()
+    ff_path = find_ffmpeg()
+    ff_ver = get_ffmpeg_version()
 
     engines = [
         EngineVersionInfo(
@@ -86,6 +89,13 @@ def get_system_info():
             version=gs_ver,
             path=gs_path,
             status="Opérationnel" if gs_path else "Optionnel (non détecté)",
+        ),
+        EngineVersionInfo(
+            name="FFmpeg (Stickers animés)",
+            installed=bool(ff_path),
+            version=ff_ver,
+            path=ff_path,
+            status="Opérationnel" if ff_path else "Optionnel (non détecté)",
         ),
     ]
 

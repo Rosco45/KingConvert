@@ -7,6 +7,7 @@ import {
   PDFInspectResponse,
   PDFToolResult,
   SettingsModel,
+  StickerResult,
   SystemInfoResponse,
 } from '../types';
 
@@ -146,6 +147,21 @@ export const api = {
 
   async cleanupTemp(): Promise<{ removed_items: number; message: string }> {
     const res = await fetch('/api/system/cleanup-temp', { method: 'POST' });
+    return handleResponse(res);
+  },
+
+  async createSticker(
+    file: File,
+    fitMode: 'contain' | 'cover',
+    startSec: number,
+    durationSec: number
+  ): Promise<StickerResult> {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('fit_mode', fitMode);
+    fd.append('start_sec', String(startSec));
+    fd.append('duration_sec', String(durationSec));
+    const res = await fetch('/api/sticker/create', { method: 'POST', body: fd });
     return handleResponse(res);
   },
 };

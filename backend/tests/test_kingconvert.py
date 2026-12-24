@@ -422,3 +422,61 @@ def test_batch_with_failure_and_history(tmp_path: Path, client: TestClient):
     assert client.get("/api/history/stats").status_code == 200
     assert client.get("/api/system/info").status_code == 200
     assert client.get("/api/health").status_code == 200
+
+
+# --- 9. WHATSAPP STICKERS (STATIC & ANIMATED) ---
+def test_whatsapp_stickers(tmp_path: Path, client: TestClient):
+    # 1. Static image (non-square 800x400) -> WebP 512x512 <= 100 KB
+    png_bytes = _make_png_bytes(color=(25, 150, 90), size=(800, 400))
+    r_static = client.post(
+        "/api/sticker/create",
+        files={"file": ("photo_large.png", png_bytes, "image/png")},
+        data={"fit_mode": "contain"},
+    )
+    assert r_static.status_code == 200, r_static.text
+    s_data = r_static.json()
+    assert s_data["width"] == 512
+    assert s_data["height"] == 512
+    assert s_data["animated"] is False
+    assert s_data["size_bytes"] <= 100 * 1024
+    assert s_data["within_whatsapp_limit"] is True
+
+    # Preview returns image/webp
+    r_prev = client.get(s_data["preview_url"])
+    assert r_prev.status_code == 200
+    assert r_prev.headers["content-type"] == "image/webp"
+
+    # 2. Animated video -> Animated WebP 512x512 <= 500 KB
+    import subprocess
+
+    mp4_path = tmp_path / "sample.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x240:rate=15",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(mp4_path),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    r_anim = client.post(
+        "/api/sticker/create",
+        files={"file": ("sample.mp4", mp4_path.read_bytes(), "video/mp4")},
+        data={"fit_mode": "cover", "start_sec": "0", "duration_sec": "2"},
+    )
+    assert r_anim.status_code == 200, r_anim.text
+    a_data = r_anim.json()
+    assert a_data["width"] == 512
+    assert a_data["height"] == 512
+    assert a_data["animated"] is True
+    assert a_data["size_bytes"] <= 500 * 1024
+    assert a_data["within_whatsapp_limit"] is True
+
