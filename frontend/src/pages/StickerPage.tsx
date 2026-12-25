@@ -4,8 +4,11 @@ import {
   CheckCircle2,
   Download,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
+  RotateCcw,
   Scissors,
   Smile,
   Sparkles,
@@ -15,6 +18,9 @@ import { api, formatBytes } from '../services/api';
 import { StickerResult } from '../types';
 
 const MAX_WHATSAPP_DURATION = 10;
+const MIN_SEGMENT_DURATION = 0.5;
+
+type DragMode = 'start' | 'end' | 'move' | null;
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00.0';
@@ -36,6 +42,13 @@ export const StickerPage: React.FC = () => {
   const [result, setResult] = useState<StickerResult | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    mode: DragMode;
+    originX: number;
+    origStart: number;
+    origEnd: number;
+  }>({ mode: null, originX: 0, origStart: 0, origEnd: 0 });
 
   const isVideo = useMemo(() => {
     if (!file) return false;
@@ -71,14 +84,21 @@ export const StickerPage: React.FC = () => {
     setEndSec(6);
   };
 
+  const seekVideo = (time: number) => {
+    if (videoRef.current) {
+      videoRef.current.currentTime = time;
+    }
+    setCurrentTime(time);
+  };
+
   const handleLoadedMetadata = () => {
     const vid = videoRef.current;
     if (!vid || !Number.isFinite(vid.duration) || vid.duration <= 0) return;
     const dur = Math.round(vid.duration * 10) / 10;
     setVideoDuration(dur);
     setStartSec(0);
-    setEndSec(Math.min(dur, 6));
-    vid.currentTime = 0;
+    setEndSec(Math.min(dur, 5));
+    seekVideo(0);
   };
 
   const handleTimeUpdate = () => {
@@ -105,40 +125,85 @@ export const StickerPage: React.FC = () => {
     }
   };
 
-  const updateStart = (val: number) => {
-    const clampedStart = Math.max(0, Math.min(val, Math.max(0, videoDuration - 0.5)));
-    let nextEnd = endSec;
-    if (nextEnd <= clampedStart + 0.5) {
-      nextEnd = Math.min(videoDuration, clampedStart + 0.5);
-    }
-    if (nextEnd - clampedStart > MAX_WHATSAPP_DURATION) {
-      nextEnd = Math.min(videoDuration, clampedStart + MAX_WHATSAPP_DURATION);
-    }
-    setStartSec(Math.round(clampedStart * 10) / 10);
-    setEndSec(Math.round(nextEnd * 10) / 10);
-    if (videoRef.current) {
-      videoRef.current.currentTime = clampedStart;
+  const applyRange = (nextStart: number, nextEnd: number, scrubTo?: number) => {
+    const s = Math.round(Math.max(0, nextStart) * 10) / 10;
+    const e = Math.round(Math.min(videoDuration, nextEnd) * 10) / 10;
+    setStartSec(s);
+    setEndSec(e);
+    if (scrubTo !== undefined) {
+      seekVideo(scrubTo);
     }
   };
 
-  const updateEnd = (val: number) => {
-    const clampedEnd = Math.min(videoDuration, Math.max(0.5, val));
+  const handlePresetDuration = (dur: number) => {
+    if (videoDuration <= 0) return;
+    const targetDur = Math.min(dur, videoDuration, MAX_WHATSAPP_DURATION);
     let nextStart = startSec;
-    if (clampedEnd <= nextStart + 0.5) {
-      nextStart = Math.max(0, clampedEnd - 0.5);
+    let nextEnd = nextStart + targetDur;
+    if (nextEnd > videoDuration) {
+      nextEnd = videoDuration;
+      nextStart = Math.max(0, videoDuration - targetDur);
     }
-    if (clampedEnd - nextStart > MAX_WHATSAPP_DURATION) {
-      nextStart = Math.max(0, clampedEnd - MAX_WHATSAPP_DURATION);
+    applyRange(nextStart, nextEnd, nextStart);
+  };
+
+  // Pointer-based dragging on timeline handles & window
+  const beginDrag = (mode: DragMode, e: React.PointerEvent) => {
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (videoRef.current && isPlaying) {
+      videoRef.current.pause();
+      setIsPlaying(false);
     }
-    setStartSec(Math.round(nextStart * 10) / 10);
-    setEndSec(Math.round(clampedEnd * 10) / 10);
-    if (videoRef.current) {
-      videoRef.current.currentTime = Math.max(nextStart, clampedEnd - 0.5);
+    dragStateRef.current = {
+      mode,
+      originX: e.clientX,
+      origStart: startSec,
+      origEnd: endSec,
+    };
+  };
+
+  const onTimelinePointerMove = (e: React.PointerEvent) => {
+    const { mode, originX, origStart, origEnd } = dragStateRef.current;
+    if (!mode || !timelineRef.current || videoDuration <= 0) return;
+
+    const width = timelineRef.current.getBoundingClientRect().width;
+    if (width <= 0) return;
+    const deltaSec = ((e.clientX - originX) / width) * videoDuration;
+
+    if (mode === 'start') {
+      let s = Math.max(0, Math.min(origStart + deltaSec, origEnd - MIN_SEGMENT_DURATION));
+      let end = origEnd;
+      if (end - s > MAX_WHATSAPP_DURATION) {
+        end = s + MAX_WHATSAPP_DURATION;
+      }
+      applyRange(s, end, s);
+    } else if (mode === 'end') {
+      let end = Math.min(videoDuration, Math.max(origEnd + deltaSec, origStart + MIN_SEGMENT_DURATION));
+      let s = origStart;
+      if (end - s > MAX_WHATSAPP_DURATION) {
+        s = end - MAX_WHATSAPP_DURATION;
+      }
+      applyRange(s, end, end);
+    } else if (mode === 'move') {
+      const span = origEnd - origStart;
+      let s = origStart + deltaSec;
+      if (s < 0) s = 0;
+      if (s + span > videoDuration) s = Math.max(0, videoDuration - span);
+      applyRange(s, s + span, s);
     }
   };
 
-  const setStartAtPlayhead = () => updateStart(currentTime);
-  const setEndAtPlayhead = () => updateEnd(currentTime);
+  const endDrag = () => {
+    dragStateRef.current.mode = null;
+  };
+
+  const handleTimelineTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!timelineRef.current || videoDuration <= 0) return;
+    const rect = timelineRef.current.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seekVideo(ratio * videoDuration);
+  };
 
   const selectedDuration = Math.max(0.5, Math.round((endSec - startSec) * 10) / 10);
 
@@ -173,8 +238,7 @@ export const StickerPage: React.FC = () => {
           Stickers WhatsApp
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Convertissez vos images (PNG, JPG, WEBP, TIFF) ou vidéos/GIF (MP4, WEBM, MOV, GIF) en
-          stickers WebP 512×512 conformes aux limites WhatsApp.
+          Transformez vos images, GIF ou vidéos en stickers WebP 512×512 prêts pour WhatsApp.
         </p>
       </div>
 
@@ -186,129 +250,151 @@ export const StickerPage: React.FC = () => {
           compact
           title={
             file
-              ? `Média sélectionné : ${file.name} (${formatBytes(file.size)})`
+              ? `Média prêt : ${file.name} (${formatBytes(file.size)})`
               : 'Déposez une image, un GIF ou une vidéo'
           }
-          subtitle="Sortie automatique : WebP 512×512 px (≤ 100 Ko fixe / ≤ 500 Ko animé)"
+          subtitle="Format WhatsApp automatique : WebP 512×512 px (≤ 100 Ko fixe / ≤ 500 Ko animé)"
         />
 
-        {/* Interactive Video Player & Segment Selector */}
+        {/* Interactive Video Player & Intuitive Drag Trimmer */}
         {isVideo && previewUrl && (
           <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+              <div className="flex items-center gap-2">
                 <Scissors className="h-4 w-4 text-king-600" />
-                Sélectionner l&apos;extrait vidéo (max {MAX_WHATSAPP_DURATION} s)
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Glissez les poignées pour choisir votre extrait
+                </span>
               </div>
-              <span className="rounded-lg bg-king-50 px-2.5 py-1 text-xs font-semibold text-king-700 dark:bg-king-950/60 dark:text-king-300">
-                Portion : {formatTime(startSec)} → {formatTime(endSec)} ({selectedDuration} s)
+              <span className="rounded-full bg-king-100 px-3 py-1 text-xs font-semibold text-king-800 dark:bg-king-950/70 dark:text-king-200">
+                {formatTime(startSec)} – {formatTime(endSec)} • {selectedDuration} s (max {MAX_WHATSAPP_DURATION} s)
               </span>
             </div>
 
-            <div className="overflow-hidden rounded-xl bg-black">
+            {/* Video Viewport */}
+            <div className="relative overflow-hidden rounded-xl bg-black">
               <video
                 ref={videoRef}
                 src={previewUrl}
                 onLoadedMetadata={handleLoadedMetadata}
                 onTimeUpdate={handleTimeUpdate}
                 onEnded={() => setIsPlaying(false)}
+                onClick={togglePlaySelection}
                 playsInline
-                className="mx-auto max-h-72 w-full object-contain"
+                className="mx-auto max-h-80 w-full cursor-pointer object-contain"
               />
+              {!isPlaying && videoDuration > 0 && (
+                <button
+                  type="button"
+                  onClick={togglePlaySelection}
+                  className="absolute inset-0 flex items-center justify-center bg-black/20 transition hover:bg-black/30"
+                  aria-label="Lire l'extrait"
+                >
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 text-king-700 shadow-lg backdrop-blur-sm">
+                    <Play className="ml-0.5 h-6 w-6" />
+                  </span>
+                </button>
+              )}
             </div>
 
             {videoDuration > 0 && (
-              <div className="mt-4 space-y-4">
-                {/* Visual Timeline Bar */}
+              <div className="mt-5 space-y-4">
+                {/* Timeline with Draggable Handles & Movable Selection Window */}
                 <div
-                  className="relative h-8 cursor-pointer overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800"
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                    const clickedTime = ratio * videoDuration;
-                    if (videoRef.current) {
-                      videoRef.current.currentTime = clickedTime;
-                      setCurrentTime(clickedTime);
-                    }
-                  }}
+                  ref={timelineRef}
+                  onPointerMove={onTimelinePointerMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onClick={handleTimelineTrackClick}
+                  className="relative h-12 select-none touch-none overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800"
                 >
-                  {/* Selected Segment Highlight */}
+                  {/* Dimmed excluded areas */}
                   <div
-                    className="absolute inset-y-0 border-x-2 border-king-700 bg-king-500/35"
+                    className="pointer-events-none absolute inset-y-0 left-0 bg-slate-900/45"
+                    style={{ width: `${startPct}%` }}
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-y-0 right-0 bg-slate-900/45"
+                    style={{ width: `${Math.max(0, 100 - endPct)}%` }}
+                  />
+
+                  {/* Movable Selected Window */}
+                  <div
+                    onPointerDown={(e) => beginDrag('move', e)}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute inset-y-0 cursor-grab border-y-2 border-king-600 bg-king-500/20 active:cursor-grabbing"
                     style={{
                       left: `${startPct}%`,
-                      width: `${Math.max(1, endPct - startPct)}%`,
+                      width: `${Math.max(2, endPct - startPct)}%`,
                     }}
-                  />
-                  {/* Current Playhead */}
+                    title="Glisser pour déplacer la portion"
+                  >
+                    {/* Left Handle */}
+                    <div
+                      onPointerDown={(e) => beginDrag('start', e)}
+                      className="absolute inset-y-0 -left-2 flex w-4 cursor-ew-resize items-center justify-center rounded-l-md bg-king-700 text-white shadow"
+                      title="Ajuster le début"
+                    >
+                      <span className="h-5 w-0.5 rounded-full bg-white/90" />
+                    </div>
+
+                    {/* Right Handle */}
+                    <div
+                      onPointerDown={(e) => beginDrag('end', e)}
+                      className="absolute inset-y-0 -right-2 flex w-4 cursor-ew-resize items-center justify-center rounded-r-md bg-king-700 text-white shadow"
+                      title="Ajuster la fin"
+                    >
+                      <span className="h-5 w-0.5 rounded-full bg-white/90" />
+                    </div>
+                  </div>
+
+                  {/* Playhead Line */}
                   <div
-                    className="absolute inset-y-0 w-0.5 bg-rose-500"
+                    className="pointer-events-none absolute inset-y-0 w-0.5 bg-rose-500 shadow"
                     style={{ left: `${playheadPct}%` }}
                   />
                 </div>
 
-                {/* Controls Row */}
+                {/* Transport + Quick Presets */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={togglePlaySelection}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-king-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-king-800"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-king-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-king-800"
                     >
                       {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                       {isPlaying ? 'Pause' : 'Lire la sélection'}
                     </button>
                     <button
                       type="button"
-                      onClick={setStartAtPlayhead}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                      onClick={() => applyRange(currentTime, Math.min(videoDuration, currentTime + selectedDuration), currentTime)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      [ Début ici
-                    </button>
-                    <button
-                      type="button"
-                      onClick={setEndAtPlayhead}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      Fin ici ]
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Démarrer ici
                     </button>
                   </div>
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Curseur : {formatTime(currentTime)} / {formatTime(videoDuration)}
-                  </span>
-                </div>
 
-                {/* Start & End Sliders */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1 flex justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
-                      <span>Début de l&apos;extrait</span>
-                      <span>{formatTime(startSec)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={Math.max(0, videoDuration - 0.5)}
-                      step={0.1}
-                      value={startSec}
-                      onChange={(e) => updateStart(Number(e.target.value))}
-                      className="w-full accent-king-700"
-                    />
-                  </div>
-                  <div>
-                    <div className="mb-1 flex justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
-                      <span>Fin de l&apos;extrait</span>
-                      <span>{formatTime(endSec)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={videoDuration}
-                      step={0.1}
-                      value={endSec}
-                      onChange={(e) => updateEnd(Number(e.target.value))}
-                      className="w-full accent-king-700"
-                    />
+                  {/* Quick duration pills */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="mr-1 text-xs text-slate-500 dark:text-slate-400">Durée :</span>
+                    {[3, 5, 8, 10]
+                      .filter((d) => d <= Math.ceil(videoDuration))
+                      .map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => handlePresetDuration(d)}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                            Math.abs(selectedDuration - d) < 0.2
+                              ? 'bg-king-700 text-white'
+                              : 'border border-slate-200 bg-white text-slate-700 hover:border-king-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                          }`}
+                        >
+                          {d}s
+                        </button>
+                      ))}
                   </div>
                 </div>
               </div>
@@ -353,37 +439,44 @@ export const StickerPage: React.FC = () => {
 
         {/* Fit Mode Options */}
         <div className="mt-6">
-          <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-            Cadrage 512 × 512 px
+          <label className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Cadrage du sticker (512 × 512 px)
           </label>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
               onClick={() => setFitMode('contain')}
-              className={`rounded-xl border p-3 text-left text-xs transition ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
                 fitMode === 'contain'
-                  ? 'border-king-600 bg-king-50 font-semibold text-king-800 dark:border-king-500 dark:bg-king-950/50 dark:text-king-200'
-                  : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                  ? 'border-king-600 bg-king-50 text-king-900 dark:border-king-500 dark:bg-king-950/50 dark:text-king-100'
+                  : 'border-slate-200 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:text-slate-300'
               }`}
             >
-              <p>Adapter (fond transparent)</p>
-              <p className="mt-0.5 text-[11px] font-normal opacity-75">
-                Conserve toute l&apos;image sans couper les bords
-              </p>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-king-700 shadow-sm dark:bg-slate-800 dark:text-king-300">
+                <Minimize2 className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold">Adapter (fond transparent)</p>
+                <p className="text-[11px] opacity-75">Image entière, bords transparents</p>
+              </div>
             </button>
+
             <button
               type="button"
               onClick={() => setFitMode('cover')}
-              className={`rounded-xl border p-3 text-left text-xs transition ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
                 fitMode === 'cover'
-                  ? 'border-king-600 bg-king-50 font-semibold text-king-800 dark:border-king-500 dark:bg-king-950/50 dark:text-king-200'
-                  : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                  ? 'border-king-600 bg-king-50 text-king-900 dark:border-king-500 dark:bg-king-950/50 dark:text-king-100'
+                  : 'border-slate-200 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:text-slate-300'
               }`}
             >
-              <p>Recadrer au carré</p>
-              <p className="mt-0.5 text-[11px] font-normal opacity-75">
-                Remplit tout le carré 512×512
-              </p>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-king-700 shadow-sm dark:bg-slate-800 dark:text-king-300">
+                <Maximize2 className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold">Recadrer au carré</p>
+                <p className="text-[11px] opacity-75">Remplit tout le carré 512×512</p>
+              </div>
             </button>
           </div>
         </div>
